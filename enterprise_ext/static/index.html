@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LightRAG-Enterprise | 企业级 GraphRAG 混合知识库控制台</title>
+<style>
+  :root { --bg:#0a0f1d; --panel:#111a2e; --border:#1e2d4d; --text:#e2e8f0; --muted:#94a3b8; --accent:#6366f1; --cyan:#22d3ee; --green:#34d399; --amber:#fbbf24; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding:20px; }
+  .wrap { max-width:1320px; margin:0 auto; }
+  header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:18px; }
+  .badge { font-size:12px; background:rgba(99,102,241,.2); color:#a5b4fc; padding:3px 10px; border-radius:999px; border:1px solid rgba(99,102,241,.4); margin-left:8px; }
+  .links a { color:var(--cyan); text-decoration:none; margin-left:14px; font-size:13px; }
+  .layout { display:grid; grid-template-columns:380px 1fr; gap:18px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:14px; color:#f8fafc; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; }
+  input, textarea, select { width:100%; background:#070c17; border:1px solid var(--border); color:var(--text); border-radius:8px; padding:9px 11px; font-size:13px; margin-bottom:9px; font-family:inherit; }
+  button { background:linear-gradient(135deg,#4f46e5,#2563eb); color:#fff; border:none; border-radius:8px; padding:8px 14px; font-size:13px; font-weight:600; cursor:pointer; }
+  button.sec { background:#1e293b; border:1px solid var(--border); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .chip { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(34,211,238,.12); color:var(--cyan); margin:2px 4px 2px 0; border:1px solid rgba(34,211,238,.25); }
+  .chip.hit { background:rgba(52,211,153,.15); color:var(--green); border-color:rgba(52,211,153,.35); }
+  .ans-box { background:#070c17; border:1px solid var(--border); border-radius:10px; padding:16px; line-height:1.7; white-space:pre-wrap; font-size:14px; min-height:110px; }
+  .cite { background:#0b1325; border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:8px; padding:10px 12px; margin-top:8px; font-size:12.5px; }
+  .meta-row { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:10px 0; }
+  .list-item { padding:8px 0; border-bottom:1px solid rgba(30,45,77,.6); font-size:12.5px; }
+  .list-item:last-child { border-bottom:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 style="font-size:21px;">LightRAG-Enterprise <span class="badge">基于 HKUDS/LightRAG 二次开发</span></h1>
+      <div style="color:var(--muted);font-size:12.5px;margin-top:4px;">Knowledge Graph 图谱双层检索 + Jieba BM25/RRF 混合召回 + FastEmbed ONNX 精排 + SQLite TTL 语义缓存 + DeepSeek 溯源生成</div>
+    </div>
+    <div class="links">
+      <a href="/docs" target="_blank">Swagger API</a>
+      <a href="/api/v1/graph/stats" target="_blank">图谱拓扑 JSON</a>
+      <a href="/api/v1/cache/stats" target="_blank">缓存统计</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <h2>系统状态与知识图谱 <button class="sec" onclick="refreshAll()" style="padding:4px 10px;font-size:12px;">刷新</button></h2>
+        <div id="sys-info" style="font-size:12.5px;line-height:1.8;color:#cbd5e1;">加载中...</div>
+        <div style="margin-top:10px;display:flex;gap:8px;">
+          <button id="seed-btn" onclick="seedDocs()">一键导入企业制度并构建图谱</button>
+          <button class="sec" onclick="runEval()">检索评测</button>
+        </div>
+        <div id="eval-out" style="margin-top:10px;font-size:12px;color:var(--green);"></div>
+      </div>
+
+      <div class="card">
+        <h2>已入库企业文档</h2>
+        <div id="doc-list" style="max-height:180px;overflow:auto;">暂无文档</div>
+      </div>
+
+      <div class="card">
+        <h2>LightRAG 真实抽取图谱实体</h2>
+        <div id="graph-list" style="max-height:220px;overflow:auto;">入库后将自动抽取实体与关系...</div>
+      </div>
+
+      <div class="card">
+        <h2>上传 / 新增企业文档</h2>
+        <input id="in-docid" placeholder="制度编号（可选，如 FIN-2026-02）" />
+        <input id="in-title" placeholder="文档标题" />
+        <textarea id="in-content" rows="3" placeholder="粘贴制度正文，将自动同步写入 LightRAG 知识图谱与 BM25 索引..."></textarea>
+        <button id="ing-btn" onclick="ingestText()">异步摄入并建图</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>企业级 GraphRAG 溯源问答</h2>
+        <div style="display:flex;gap:10px;margin-bottom:8px;">
+          <select id="q-mode" style="width:220px;margin:0;">
+            <option value="enterprise_hybrid">enterprise_hybrid（图谱+BM25+ONNX重排）</option>
+            <option value="mix">LightRAG mix（图谱+向量）</option>
+            <option value="local">LightRAG local（实体局部）</option>
+            <option value="global">LightRAG global（全局关系）</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);">
+            <input id="q-cache" type="checkbox" checked style="width:auto;margin:0;" /> 启用语义缓存
+          </label>
+          <button class="sec" onclick="clearCache()" style="margin-left:auto;">清空缓存</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <input id="q-input" value="一线城市出差住宿报销上限是多少元？需要提供什么发票？" style="margin:0;" />
+          <button id="ask-btn" onclick="ask()" style="white-space:nowrap;">发送提问</button>
+        </div>
+        <div style="margin-bottom:12px;">
+          <span style="font-size:12px;color:var(--muted);">快捷示例：</span>
+          <span class="chip" style="cursor:pointer;" onclick="quickAsk('一线城市出差住宿报销上限是多少元？需要提供什么发票？')">差旅报销上限</span>
+          <span class="chip" style="cursor:pointer;" onclick="quickAsk('出差去北京住酒店最多能报多少钱？发票有什么要求？')">同义改写测语义缓存</span>
+          <span class="chip" style="cursor:pointer;" onclick="quickAsk('ENG-2026-08 规范对 Text-to-SQL Agent 和 P95 延迟告警有什么要求？')">AI微服务上线规范</span>
+          <span class="chip" style="cursor:pointer;" onclick="quickAsk('哪些客户数据属于 L4 级核心机密？内部报表向量化应该怎么部署？')">数据安全合规</span>
+        </div>
+
+        <div class="meta-row" id="q-meta">等待提问...</div>
+        <div class="ans-box" id="q-answer">请输入企业制度或技术规范相关问题，体验 LightRAG 知识图谱 + BM25 混合召回 + FastEmbed ONNX 精排 + DeepSeek 引用溯源问答。</div>
+
+        <h2 style="margin-top:16px;">命中知识图谱实体与关系</h2>
+        <div id="q-entities" style="font-size:12.5px;color:var(--muted);">暂无</div>
+
+        <h2 style="margin-top:16px;">引用溯源切片（RRF + ONNX Rerank 精排 Top-K）</h2>
+        <div id="q-cites">暂无</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+async function refreshAll() {
+  const [h, d, g, c] = await Promise.all([
+    fetch('/health').then(r=>r.json()),
+    fetch('/api/v1/documents').then(r=>r.json()),
+    fetch('/api/v1/graph/stats?limit=25').then(r=>r.json()),
+    fetch('/api/v1/cache/stats').then(r=>r.json())
+  ]);
+  document.getElementById('sys-info').innerHTML =
+    `LLM 模型：<b>${h.llm_model}</b><br>` +
+    `Embedding 引擎：<b>${h.embedding_backend}</b><br>` +
+    `文档数：<b>${h.documents_count}</b> · BM25 切片：<b>${h.bm25_chunks}</b><br>` +
+    `LightRAG 图谱节点：<b>${g.node_count}</b> · 关系边：<b>${g.edge_count}</b><br>` +
+    `语义缓存命中率：<b>${(c.hit_rate*100).toFixed(1)}%</b> (命中 ${c.hits} / 语义命中 ${c.semantic_hits})`;
+
+  document.getElementById('doc-list').innerHTML = d.documents.length
+    ? d.documents.map(x => `<div class="list-item"><b>[${x.doc_id}]</b> ${x.title} <span class="chip">${x.chunk_count} chunks</span></div>`).join('')
+    : '<div style="color:var(--muted);font-size:12.5px;">暂无文档，请点击“一键导入企业制度并构建图谱”</div>';
+
+  document.getElementById('graph-list').innerHTML = g.nodes.length
+    ? g.nodes.map(n => `<span class="chip" title="${n.description}">${n.id} (${n.type})</span>`).join('')
+    : '<div style="color:var(--muted);font-size:12.5px;">暂无图谱节点</div>';
+}
+
+async function seedDocs() {
+  const btn = document.getElementById('seed-btn');
+  btn.disabled = true; btn.textContent = '正在调用 DeepSeek 抽取图谱...';
+  try {
+    await fetch('/api/v1/documents/seed?build_graph=true', {method:'POST'});
+    await refreshAll();
+  } finally { btn.disabled = false; btn.textContent = '一键导入企业制度并构建图谱'; }
+}
+
+async function ingestText() {
+  const btn = document.getElementById('ing-btn');
+  const title = document.getElementById('in-title').value.trim();
+  const content = document.getElementById('in-content').value.trim();
+  const doc_id = document.getElementById('in-docid').value.trim() || null;
+  if (!title || !content) return alert('请填写标题和正文');
+  btn.disabled = true; btn.textContent = '摄入并建图中...';
+  try {
+    await fetch('/api/v1/documents', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({doc_id, title, content, build_graph:true})
+    });
+    document.getElementById('in-title').value = '';
+    document.getElementById('in-content').value = '';
+    await refreshAll();
+  } finally { btn.disabled = false; btn.textContent = '异步摄入并建图'; }
+}
+
+function quickAsk(q) { document.getElementById('q-input').value = q; ask(); }
+
+async function ask() {
+  const btn = document.getElementById('ask-btn');
+  const question = document.getElementById('q-input').value.trim();
+  const mode = document.getElementById('q-mode').value;
+  const use_cache = document.getElementById('q-cache').checked;
+  if (!question) return;
+  btn.disabled = true; btn.textContent = '检索生成中...';
+  try {
+    const r = await fetch('/api/v1/chat', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({question, mode, top_k:4, use_cache})
+    });
+    const d = await r.json();
+    const cacheBadge = d.cache_hit
+      ? `<span class="chip hit">缓存命中 (${d.cache_hit_type}, sim=${d.cache_similarity})</span>`
+      : `<span class="chip">实时检索生成</span>`;
+    document.getElementById('q-meta').innerHTML =
+      `${cacheBadge}<span>总耗时: <b>${d.latency_ms} ms</b></span>` +
+      (d.timing_ms ? `<span>检索+重排: <b>${d.timing_ms.retrieval_and_rerank} ms</b></span><span>DeepSeek 生成: <b>${d.timing_ms.llm_generation} ms</b></span>` : '');
+    document.getElementById('q-answer').textContent = d.answer;
+    document.getElementById('q-entities').innerHTML = (d.graph_entities && d.graph_entities.length)
+      ? d.graph_entities.map(e => `<span class="chip">${e.name} · ${e.type}</span>`).join('')
+      : '本次由混合文档切片直接回答（未触发额外图谱子图）';
+    document.getElementById('q-cites').innerHTML = (d.citations || []).map(c =>
+      `<div class="cite"><div><b>[${c.doc_id}] ${c.title}</b> · Rerank 得分 <b>${c.rerank_score}</b> · 召回通道: ${(c.channels||[c.source]).join(' + ')}</div><div style="color:#cbd5e1;margin-top:4px;">${c.content}</div></div>`
+    ).join('');
+    refreshAll();
+  } finally { btn.disabled = false; btn.textContent = '发送提问'; }
+}
+
+async function clearCache() { await fetch('/api/v1/cache', {method:'DELETE'}); refreshAll(); }
+
+async function runEval() {
+  document.getElementById('eval-out').textContent = '正在运行 10 条企业制度检索评测...';
+  const r = await fetch('/api/v1/eval/run', {method:'POST'}).then(x=>x.json());
+  document.getElementById('eval-out').innerHTML =
+    `评测完成 (${r.total_queries}题)：纯向量 Hit@1=${(r.dense_only.hit_at_1*100).toFixed(1)}% / MRR=${r.dense_only.mrr} → <b>混合重排 Hit@1=${(r.hybrid_bm25_rrf_rerank.hit_at_1*100).toFixed(1)}% / MRR=${r.hybrid_bm25_rrf_rerank.mrr}</b>`;
+}
+
+refreshAll();
+</script>
+</body>
+</html>

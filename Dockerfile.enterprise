@@ -1,0 +1,18 @@
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY . /app
+RUN pip install --no-cache-dir --prefix=/install \
+    fastapi uvicorn httpx openai aiohttp json-repair nano-vectordb networkx pandas pypinyin PyYAML python-dotenv tenacity tiktoken aiofiles ascii_colors pypdf python-docx rank-bm25 jieba python-multipart
+
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY . /app
+
+ENV PYTHONPATH=/app
+ENV LIGHTRAG_ENT_HOST=0.0.0.0
+ENV LIGHTRAG_ENT_PORT=8010
+
+EXPOSE 8010
+HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health')"
+CMD ["python", "-m", "enterprise_ext.server"]
